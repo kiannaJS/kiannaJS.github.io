@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Keep Up — CV Prototype (Arcade Juice)</title>
+  <style>
+    body {
+      margin: 0;
+      background: #181a20;
+      color: #f6efe2;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+    }
+    #controls {
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+    }
+    button {
+      background: #E86F51;
+      color: #f6efe2;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #d85d3f; }
+    .score-pill {
+      background: #23252f;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    #bestDisplay { color: #E9B44C; }
+    canvas {
+      border-radius: 12px;
+      background: #23252f;
+      max-width: 95vw;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    video { display: none; }
+  </style>
+</head>
+<body>
+  <div id="controls">
+    <button id="startBtn">Start Webcam</button>
+    <label><input type="checkbox" id="smoothToggle" checked /> Adaptive Smoothing</label>
+    <label><input type="checkbox" id="debugToggle" checked /> Debug Overlay (D)</label>
+    <label><input type="checkbox" id="soundToggle" checked /> Sound</label>
+    <span class="score-pill" id="scoreDisplay">Score: 0</span>
+    <span class="score-pill" id="bestDisplay">Best: 0</span>
+  </div>
+
+  <video id="webcam" autoplay playsinline></video>
+  <canvas id="canvas" width="960" height="540"></canvas>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
