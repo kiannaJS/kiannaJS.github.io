@@ -4,7 +4,9 @@ import { HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@m
 // --- DOM Refs ---
 const canvas = document.getElementById("threeCanvas");
 const video = document.getElementById("webcamPip");
+const controlsBar = document.getElementById("controls");
 const startBtn = document.getElementById("startBtn");
+const menuBtn = document.getElementById("menuBtn");
 const smoothToggle = document.getElementById("smoothToggle");
 const debugToggle = document.getElementById("debugToggle");
 const soundToggle = document.getElementById("soundToggle");
@@ -13,10 +15,60 @@ const bestDisplay = document.getElementById("bestDisplay");
 const twistBanner = document.getElementById("twistBanner");
 const hudOverlay = document.getElementById("hudOverlay");
 
-// --- Score & Audio ---
+const menuOverlay = document.getElementById("menuOverlay");
+const gameOverOverlay = document.getElementById("gameOverOverlay");
+const playWebcamBtn = document.getElementById("playWebcamBtn");
+const playMouseBtn = document.getElementById("playMouseBtn");
+const playAgainBtn = document.getElementById("playAgainBtn");
+const backToMenuBtn = document.getElementById("backToMenuBtn");
+const finalScoreVal = document.getElementById("finalScoreVal");
+const finalBestVal = document.getElementById("finalBestVal");
+const initialsInput = document.getElementById("initialsInput");
+const saveScoreBtn = document.getElementById("saveScoreBtn");
+const saveScoreRow = document.getElementById("saveScoreRow");
+const menuLeaderboard = document.getElementById("menuLeaderboard");
+const overLeaderboard = document.getElementById("overLeaderboard");
+
+// --- Game State & Leaderboard ---
+let gameState = "MENU"; // "MENU" | "PLAYING" | "GAMEOVER"
 let score = 0;
 let bestScore = Number(localStorage.getItem("subconKeepyBest") || 0);
 bestDisplay.textContent = `BEST: ${bestScore}`;
+
+const LB_KEY = "subconKeepyLeaderboard";
+function loadLeaderboard() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LB_KEY));
+    if (Array.isArray(raw) && raw.length > 0) return raw;
+  } catch {}
+  return [
+    { name: "SUB", score: 20 },
+    { name: "PCH", score: 14 },
+    { name: "TNP", score: 9 }
+  ];
+}
+
+function saveToLeaderboard(name, pts) {
+  const clean = (name || "KJS").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) || "KJS";
+  const list = loadLeaderboard();
+  list.push({ name: clean, score: pts });
+  list.sort((a, b) => b.score - a.score);
+  const top5 = list.slice(0, 5);
+  localStorage.setItem(LB_KEY, JSON.stringify(top5));
+  renderLeaderboards();
+}
+
+function renderLeaderboards() {
+  const list = loadLeaderboard();
+  const html = list
+    .map((e, i) => `<li><span><span class="rank">#${i + 1}</span>${e.name}</span><span class="pts">${e.score}</span></li>`)
+    .join("");
+  menuLeaderboard.innerHTML = html;
+  overLeaderboard.innerHTML = html;
+}
+renderLeaderboards();
+
+// --- Web Audio Synth ---
 let audioCtx = null;
 const PENTATONIC = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 
@@ -69,36 +121,44 @@ function playDropSound() {
   const gain = audioCtx.createGain();
   osc.type = "sine";
   osc.frequency.setValueAtTime(160, now);
-  osc.frequency.exponentialRampToValueAtTime(60, now + 0.24);
-  gain.gain.setValueAtTime(0.2, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+  osc.frequency.exponentialRampToValueAtTime(60, now + 0.26);
+  gain.gain.setValueAtTime(0.22, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
   osc.connect(gain);
   gain.connect(audioCtx.destination);
   osc.start(now);
-  osc.stop(now + 0.26);
+  osc.stop(now + 0.29);
 }
 
-// --- Three.js Scene Setup ---
+// --- Three.js Scene ---
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(960, 540, false);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
 camera.position.set(0, 0, 12);
 
-// Playfield world bounds at z = 0
-const HALF_H = Math.tan(THREE.MathUtils.degToRad(25)) * 12; // ~5.6
-const HALF_W = HALF_H * (16 / 9); // ~9.95
+const HALF_H = Math.tan(THREE.MathUtils.degToRad(25)) * 12;
+let HALF_W = HALF_H * (window.innerWidth / window.innerHeight);
 
-// Lighting
-scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+function handleResize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  HALF_W = HALF_H * camera.aspect;
+}
+handleResize();
+window.addEventListener("resize", handleResize);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.85));
 const sunLight = new THREE.DirectionalLight(0xfff4d6, 1.4);
 sunLight.position.set(6, 10, 8);
 scene.add(sunLight);
 
-// Gradient Sky Backdrop (Subcon Sky)
-const skyGeo = new THREE.PlaneGeometry(50, 30);
+// Gradient Sky Backdrop
+const skyGeo = new THREE.PlaneGeometry(80, 40);
 const skyMat = new THREE.ShaderMaterial({
   depthWrite: false,
   uniforms: {
@@ -132,22 +192,90 @@ scene.add(skyMesh);
 
 // Drifting 3D Clouds
 const clouds = [];
-const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf6efe2, roughness: 0.95, metalness: 0.0 });
+const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf6efe2, roughness: 0.95, flatShading: true });
 for (let i = 0; i < 6; i++) {
   const g = new THREE.Group();
   const puffs = [[0, 0, 1.1], [0.9, -0.15, 0.85], [-0.9, -0.2, 0.8], [0.35, 0.4, 0.75]];
   puffs.forEach(([px, py, r]) => {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), cloudMat);
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), cloudMat);
     m.position.set(px, py, 0);
     g.add(m);
   });
-  g.position.set(-14 + i * 5.5, 1.8 + (i % 3) * 1.4, -4 - (i % 2) * 2);
+  g.position.set(-14 + i * 5.5, 1.8 + (i % 3) * 1.4, -4.5 - (i % 2) * 2);
   g.userData.speed = 0.25 + (i % 3) * 0.12;
   scene.add(g);
   clouds.push(g);
 }
 
-// --- Balloon Factory (Low-Gravity, High-Drag) ---
+// --- Low-Poly Flapping Birds ---
+const birds = [];
+const birdColors = [0xf6efe2, 0xE9B44C, 0xE86F51, 0xcbd5e0];
+const beakMat = new THREE.MeshStandardMaterial({ color: 0xed8936, flatShading: true });
+
+function createLowPolyBird(i) {
+  const bird = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: birdColors[i % birdColors.length],
+    roughness: 0.6,
+    flatShading: true
+  });
+
+  // Faceted low-poly body
+  const body = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), bodyMat);
+  body.scale.set(1.6, 0.75, 0.85);
+  bird.add(body);
+
+  // Beak
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 4), beakMat);
+  beak.rotation.z = -Math.PI / 2;
+  beak.position.set(0.42, 0.02, 0);
+  bird.add(beak);
+
+  // Tail
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 4), bodyMat);
+  tail.rotation.z = Math.PI / 2;
+  tail.position.set(-0.42, 0.04, 0);
+  bird.add(tail);
+
+  // Left & Right pivoting wings
+  const wingGeo = new THREE.BoxGeometry(0.26, 0.04, 0.55);
+  const leftPivot = new THREE.Group();
+  const leftWing = new THREE.Mesh(wingGeo, bodyMat);
+  leftWing.position.set(0, 0, -0.26);
+  leftPivot.add(leftWing);
+  leftPivot.position.set(0.04, 0.06, -0.06);
+  bird.add(leftPivot);
+
+  const rightPivot = new THREE.Group();
+  const rightWing = new THREE.Mesh(wingGeo, bodyMat);
+  rightWing.position.set(0, 0, 0.26);
+  rightPivot.add(rightWing);
+  rightPivot.position.set(0.04, 0.06, 0.06);
+  bird.add(rightPivot);
+
+  const dir = i % 2 === 0 ? 1 : -1;
+  if (dir === -1) bird.rotation.y = Math.PI;
+  const scale = 0.7 + (i % 3) * 0.22;
+  bird.scale.setScalar(scale);
+
+  const baseY = 0.8 + Math.random() * 3.8;
+  bird.position.set((Math.random() - 0.5) * 24, baseY, -2.5 - (i % 4) * 1.4);
+  scene.add(bird);
+
+  birds.push({
+    group: bird,
+    leftPivot,
+    rightPivot,
+    dir,
+    speed: 1.6 + Math.random() * 1.4,
+    flapSpeed: 8 + Math.random() * 4,
+    phase: Math.random() * Math.PI * 2,
+    baseY
+  });
+}
+for (let i = 0; i < 6; i++) createLowPolyBird(i);
+
+// --- Balloon Factory ---
 const balloons = [];
 function createBalloon(colorHex, startX = 0, startY = 2.5) {
   const group = new THREE.Group();
@@ -174,20 +302,12 @@ function createBalloon(colorHex, startX = 0, startY = 2.5) {
   group.position.set(startX, startY, 0);
   scene.add(group);
 
-  const b = {
-    mesh: group,
-    vx: 0, vy: 0,
-    radius: 0.78,
-    scaleX: 1, scaleY: 1,
-    color: colorHex
-  };
+  const b = { mesh: group, vx: 0, vy: 0, radius: 0.78, scaleX: 1, scaleY: 1, color: colorHex };
   balloons.push(b);
   return b;
 }
 
-createBalloon("#E86F51", 0, 2.5);
-
-// --- SMB2 Twist 1: Turnip Bonus ---
+// --- Turnip Bonus ---
 const turnipGroup = new THREE.Group();
 const turnipBody = new THREE.Mesh(
   new THREE.SphereGeometry(0.48, 20, 16),
@@ -196,7 +316,7 @@ const turnipBody = new THREE.Mesh(
 turnipBody.scale.set(1, 1.15, 1);
 turnipGroup.add(turnipBody);
 const leafMat = new THREE.MeshStandardMaterial({ color: 0x38a169, roughness: 0.5 });
-[-0.22, 0, 0.22].forEach((ox, i) => {
+[-0.22, 0, 0.22].forEach((ox) => {
   const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.5, 8), leafMat);
   leaf.position.set(ox, 0.68, 0);
   leaf.rotation.z = -ox * 1.4;
@@ -206,11 +326,9 @@ turnipGroup.visible = false;
 scene.add(turnipGroup);
 
 const turnip = { active: false, timer: 5.5, life: 0, baseY: 0 };
-
-// --- SMB2 Twist 2: Peach Hover Gust ---
 let gustTimer = 0;
 
-// --- 3D Particles & Hit Rings ---
+// --- Particles & Hit Rings ---
 const particles = [];
 const ripples = [];
 const particleGeo = new THREE.SphereGeometry(0.09, 8, 8);
@@ -235,7 +353,7 @@ function spawnBurst(x, y, colorHex, count = 12) {
   ripples.push({ mesh: ring, life: 1.0 });
 }
 
-// --- 2-Hand Fingertip Visuals & State ---
+// --- 2-Hand Fingertip Visuals ---
 function createHand(colorHex) {
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(0.42, 0.06, 12, 28),
@@ -259,14 +377,8 @@ function createHand(colorHex) {
   scene.add(rawDot);
 
   return {
-    rawX: 0.5, rawY: 0.5,
-    x: 0.5, y: 0.5,
-    wx: 0, wy: 0,
-    vx: 0, vy: 0,
-    isTracked: false,
-    lastSeen: 0,
-    hitCooldown: 0,
-    ring, debugHitbox, rawDot
+    rawX: 0.5, rawY: 0.5, x: 0.5, y: 0.5, wx: 0, wy: 0, vx: 0, vy: 0,
+    isTracked: false, lastSeen: 0, hitCooldown: 0, ring, debugHitbox, rawDot
   };
 }
 
@@ -275,26 +387,24 @@ let webcamActive = false;
 let handLandmarker = null;
 let lastVideoTime = -1;
 
-// Mouse Fallback (works immediately before webcam starts)
 canvas.addEventListener("pointermove", (e) => {
   if (webcamActive) return;
   const rect = canvas.getBoundingClientRect();
-  const nx = (e.clientX - rect.left) / rect.width;
-  const ny = (e.clientY - rect.top) / rect.height;
   const h = hands[0];
-  h.rawX = nx;
-  h.rawY = ny;
+  h.rawX = (e.clientX - rect.left) / rect.width;
+  h.rawY = (e.clientY - rect.top) / rect.height;
   h.isTracked = true;
   h.lastSeen = performance.now();
 });
-canvas.addEventListener("pointerdown", () => ensureAudio());
 
 window.addEventListener("keydown", (e) => {
-  if (e.key.toLowerCase() === "d") debugToggle.checked = !debugToggle.checked;
+  if (e.key.toLowerCase() === "d" && document.activeElement !== initialsInput) {
+    debugToggle.checked = !debugToggle.checked;
+  }
 });
 
-// Start MediaPipe Webcam
-startBtn.addEventListener("click", async () => {
+async function enableWebcam() {
+  if (webcamActive) return true;
   ensureAudio();
   startBtn.disabled = true;
   startBtn.textContent = "Loading CV...";
@@ -314,16 +424,95 @@ startBtn.addEventListener("click", async () => {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 } });
     video.srcObject = stream;
     video.style.display = "block";
-    video.addEventListener("loadeddata", () => {
-      webcamActive = true;
-      startBtn.textContent = "Webcam Active";
-      hudOverlay.textContent = "2-HAND INDEX FINGERTIP CV ACTIVE";
-    });
-  } catch (err) {
+    await new Promise((resolve) => video.addEventListener("loadeddata", resolve, { once: true }));
+    webcamActive = true;
+    startBtn.textContent = "Webcam Active";
+    hudOverlay.textContent = "2-HAND INDEX FINGERTIP CV ACTIVE";
+    return true;
+  } catch {
     startBtn.disabled = false;
     startBtn.textContent = "Retry Webcam";
     hudOverlay.textContent = "CAMERA BLOCKED — USING MOUSE FALLBACK";
+    return false;
   }
+}
+
+// --- State Transitions ---
+function clearBalloons() {
+  while (balloons.length > 0) scene.remove(balloons.pop().mesh);
+}
+
+function startGame() {
+  ensureAudio();
+  clearBalloons();
+  createBalloon("#E86F51", 0, 2.6);
+  score = 0;
+  gustTimer = 0;
+  turnip.active = false;
+  turnip.timer = 5.5;
+  turnipGroup.visible = false;
+
+  scoreDisplay.textContent = "SCORE: 0";
+  twistBanner.textContent = "MODE: ACTIVE";
+  twistBanner.style.color = "#4A7C7E";
+
+  menuOverlay.classList.add("hidden");
+  gameOverOverlay.classList.add("hidden");
+  controlsBar.style.display = "flex";
+  hudOverlay.style.display = "block";
+  gameState = "PLAYING";
+}
+
+function triggerGameOver() {
+  playDropSound();
+  gameState = "GAMEOVER";
+  clearBalloons();
+  turnip.active = false;
+  turnipGroup.visible = false;
+
+  finalScoreVal.textContent = String(score);
+  finalBestVal.textContent = String(bestScore);
+  saveScoreRow.style.display = score > 0 ? "flex" : "none";
+  saveScoreBtn.disabled = false;
+  saveScoreBtn.textContent = "Save";
+
+  controlsBar.style.display = "none";
+  hudOverlay.style.display = "none";
+  gameOverOverlay.classList.remove("hidden");
+  renderLeaderboards();
+}
+
+function showMainMenu() {
+  gameState = "MENU";
+  clearBalloons();
+  turnip.active = false;
+  turnipGroup.visible = false;
+  controlsBar.style.display = "none";
+  hudOverlay.style.display = "none";
+  gameOverOverlay.classList.add("hidden");
+  menuOverlay.classList.remove("hidden");
+  renderLeaderboards();
+}
+
+// --- Button Events ---
+playWebcamBtn.addEventListener("click", async () => {
+  playWebcamBtn.disabled = true;
+  playWebcamBtn.textContent = "Starting CV...";
+  await enableWebcam();
+  playWebcamBtn.disabled = false;
+  playWebcamBtn.textContent = "Play (Webcam CV)";
+  startGame();
+});
+playMouseBtn.addEventListener("click", () => startGame());
+playAgainBtn.addEventListener("click", () => startGame());
+backToMenuBtn.addEventListener("click", () => showMainMenu());
+menuBtn.addEventListener("click", () => showMainMenu());
+startBtn.addEventListener("click", () => enableWebcam());
+
+saveScoreBtn.addEventListener("click", () => {
+  saveToLeaderboard(initialsInput.value, score);
+  saveScoreBtn.disabled = true;
+  saveScoreBtn.textContent = "Saved";
 });
 
 // --- Update Vision ---
@@ -357,7 +546,7 @@ function updateVision(now, dt) {
   }
 
   for (const h of hands) {
-    if (!h.isTracked) {
+    if (gameState !== "PLAYING" || !h.isTracked) {
       h.ring.visible = false;
       h.debugHitbox.visible = false;
       h.rawDot.visible = false;
@@ -377,7 +566,6 @@ function updateVision(now, dt) {
 
     h.vx = (h.x - prevX) / Math.max(dt, 0.001);
     h.vy = (h.y - prevY) / Math.max(dt, 0.001);
-
     h.wx = (h.x - 0.5) * 2 * HALF_W;
     h.wy = (0.5 - h.y) * 2 * HALF_H;
 
@@ -392,8 +580,7 @@ function updateVision(now, dt) {
   }
 }
 
-// --- Score Helper & Twists ---
-function addScore(points, hitX, hitY) {
+function addScore(points, hitX) {
   score += points;
   scoreDisplay.textContent = `SCORE: ${score}`;
   if (score > bestScore) {
@@ -401,15 +588,11 @@ function addScore(points, hitX, hitY) {
     bestDisplay.textContent = `BEST: ${bestScore}`;
     localStorage.setItem("subconKeepyBest", String(bestScore));
   }
-
-  // Twist 2: Peach Hover Gust every 8 points
   if (score > 0 && score % 8 === 0) {
     gustTimer = 3.5;
     twistBanner.textContent = "TWIST: PEACH GUST!";
     twistBanner.style.color = "#f6ad55";
   }
-
-  // Twist 3: Extra Balloon at 12+
   if (score >= 12 && balloons.length < 2) {
     createBalloon("#63b3ed", -hitX * 0.4, 3.2);
     twistBanner.textContent = "TWIST: EXTRA BALLOON!";
@@ -418,34 +601,49 @@ function addScore(points, hitX, hitY) {
   }
 }
 
-function resetRun() {
-  if (score > 0) playDropSound();
-  score = 0;
-  scoreDisplay.textContent = "SCORE: 0";
-  gustTimer = 0;
-  twistBanner.textContent = "MODE: READY";
-  twistBanner.style.color = "#4A7C7E";
-
-  // Remove extra balloons
-  while (balloons.length > 1) {
-    const extra = balloons.pop();
-    scene.remove(extra.mesh);
-  }
-  const b = balloons[0];
-  b.mesh.position.set(0, 2.8, 0);
-  b.vx = 0; b.vy = 0;
-  b.scaleX = 1; b.scaleY = 1;
-}
-
-// --- Physics & Twists Update ---
-function updatePhysics(dt, now) {
-  // Drifting clouds
+// --- Update World & Physics ---
+function updateWorld(dt, now) {
+  // Clouds always drift
   for (const c of clouds) {
     c.position.x += c.userData.speed * dt;
-    if (c.position.x > 16) c.position.x = -16;
+    if (c.position.x > HALF_W + 6) c.position.x = -HALF_W - 6;
   }
 
-  // Peach Hover Gust decay
+  // Low-poly birds always fly & flap
+  const t = now * 0.001;
+  for (const b of birds) {
+    b.group.position.x += b.dir * b.speed * dt;
+    b.group.position.y = b.baseY + Math.sin(t * 2.0 + b.phase) * 0.28;
+    const flap = Math.sin(t * b.flapSpeed + b.phase) * 0.72;
+    b.leftPivot.rotation.x = flap;
+    b.rightPivot.rotation.x = -flap;
+
+    const bound = HALF_W + 6;
+    if (b.dir === 1 && b.group.position.x > bound) b.group.position.x = -bound;
+    if (b.dir === -1 && b.group.position.x < -bound) b.group.position.x = bound;
+  }
+
+  // Particles & Ripples
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.vy -= 8.0 * dt;
+    p.mesh.position.x += p.vx * dt;
+    p.mesh.position.y += p.vy * dt;
+    p.life -= dt * 2.2;
+    p.mesh.scale.setScalar(Math.max(0.01, p.life));
+    p.mesh.material.opacity = Math.max(0, p.life);
+    if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+  }
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const r = ripples[i];
+    r.life -= dt * 3.0;
+    r.mesh.scale.setScalar(1 + (1 - r.life) * 2.2);
+    r.mesh.material.opacity = Math.max(0, r.life);
+    if (r.life <= 0) { scene.remove(r.mesh); ripples.splice(i, 1); }
+  }
+
+  if (gameState !== "PLAYING") return;
+
   if (gustTimer > 0) {
     gustTimer = Math.max(0, gustTimer - dt);
     if (gustTimer === 0 && balloons.length === 1) {
@@ -454,7 +652,6 @@ function updatePhysics(dt, now) {
     }
   }
 
-  // Turnip Bonus Spawner
   if (!turnip.active) {
     turnip.timer -= dt;
     if (turnip.timer <= 0 && score >= 2) {
@@ -475,20 +672,17 @@ function updatePhysics(dt, now) {
     }
   }
 
-  // Low-gravity, high-drag balloon physics
   const gravity = gustTimer > 0 ? 2.4 : 6.2;
   const drag = 0.992;
 
   for (const b of balloons) {
     b.vy -= gravity * dt;
-    if (gustTimer > 0) b.vy += 1.4 * dt; // Soft upward gust
+    if (gustTimer > 0) b.vy += 1.4 * dt;
     b.vx *= Math.pow(drag, dt * 60);
     b.vy *= Math.pow(drag, dt * 60);
-
     b.mesh.position.x += b.vx * dt;
     b.mesh.position.y += b.vy * dt;
 
-    // Wall bounce
     if (b.mesh.position.x - b.radius < -HALF_W) {
       b.mesh.position.x = -HALF_W + b.radius;
       b.vx = Math.abs(b.vx) * 0.8;
@@ -499,49 +693,41 @@ function updatePhysics(dt, now) {
       b.vx = -Math.abs(b.vx) * 0.8;
       b.scaleX = 0.82; b.scaleY = 1.2;
     }
-
-    // Ceiling soft bounce
     if (b.mesh.position.y + b.radius > HALF_H) {
       b.mesh.position.y = HALF_H - b.radius;
       b.vy = -Math.abs(b.vy) * 0.5;
     }
-
-    // Floor drop
     if (b.mesh.position.y + b.radius < -HALF_H) {
-      resetRun();
+      triggerGameOver();
       return;
     }
 
-    // Check Turnip Bonus collision with Balloon
     if (turnip.active && b.mesh.position.distanceTo(turnipGroup.position) < 1.25) {
       turnip.active = false;
       turnipGroup.visible = false;
       turnip.timer = 7.5;
-      addScore(5, turnipGroup.position.x, turnipGroup.position.y);
+      addScore(5, turnipGroup.position.x);
       twistBanner.textContent = "TURNIP BONUS +5!";
       twistBanner.style.color = "#68d391";
       playBonusChime();
       spawnBurst(turnipGroup.position.x, turnipGroup.position.y, "#68d391", 16);
     }
 
-    // Spring squash & stretch back
     const spring = Math.min(1, dt * 14);
     b.scaleX += (1 - b.scaleX) * spring;
     b.scaleY += (1 - b.scaleY) * spring;
     b.mesh.scale.set(b.scaleX, b.scaleY, b.scaleX);
   }
 
-  // Hand collision against Balloons & Turnip
   for (const h of hands) {
     h.hitCooldown = Math.max(0, h.hitCooldown - dt);
     if (!h.isTracked) continue;
 
-    // Pluck Turnip directly with fingertip!
     if (turnip.active && Math.hypot(h.wx - turnipGroup.position.x, h.wy - turnipGroup.position.y) < 1.15) {
       turnip.active = false;
       turnipGroup.visible = false;
       turnip.timer = 7.5;
-      addScore(5, turnipGroup.position.x, turnipGroup.position.y);
+      addScore(5, turnipGroup.position.x);
       twistBanner.textContent = "TURNIP PLUCKED +5!";
       twistBanner.style.color = "#68d391";
       playBonusChime();
@@ -552,60 +738,30 @@ function updatePhysics(dt, now) {
 
     for (const b of balloons) {
       const dist = Math.hypot(b.mesh.position.x - h.wx, b.mesh.position.y - h.wy);
-      const hitRadius = 1.2; // Inflated forgiving fingertip hitbox
-      if (dist < b.radius + hitRadius && b.vy < 1.8) {
+      if (dist < b.radius + 1.2 && b.vy < 1.8) {
         const swatBoost = Math.max(0, -h.vy) * 3.8;
         b.vy = Math.min(10.5, 6.2 + swatBoost);
         b.vx = (b.mesh.position.x - h.wx) * 2.8 + h.vx * 3.5;
-
         b.scaleX = 1.38;
         b.scaleY = 0.68;
         h.hitCooldown = 0.16;
 
-        addScore(1, b.mesh.position.x, b.mesh.position.y);
+        addScore(1, b.mesh.position.x);
         playBounceSound(score);
         spawnBurst((b.mesh.position.x + h.wx) * 0.5, (b.mesh.position.y + h.wy) * 0.5, b.color, 12);
         break;
       }
     }
   }
-
-  // Update Particles & Ripples
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const p = particles[i];
-    p.vy -= 8.0 * dt;
-    p.mesh.position.x += p.vx * dt;
-    p.mesh.position.y += p.vy * dt;
-    p.life -= dt * 2.2;
-    p.mesh.scale.setScalar(Math.max(0.01, p.life));
-    p.mesh.material.opacity = Math.max(0, p.life);
-    if (p.life <= 0) {
-      scene.remove(p.mesh);
-      particles.splice(i, 1);
-    }
-  }
-
-  for (let i = ripples.length - 1; i >= 0; i--) {
-    const r = ripples[i];
-    r.life -= dt * 3.0;
-    const s = 1 + (1 - r.life) * 2.2;
-    r.mesh.scale.setScalar(s);
-    r.mesh.material.opacity = Math.max(0, r.life);
-    if (r.life <= 0) {
-      scene.remove(r.mesh);
-      ripples.splice(i, 1);
-    }
-  }
 }
 
-// --- Main Loop ---
 let lastTime = performance.now();
 function animate(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
 
   updateVision(now, dt);
-  updatePhysics(dt, now);
+  updateWorld(dt, now);
   renderer.render(scene, camera);
 
   requestAnimationFrame(animate);
