@@ -1,7 +1,6 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 
-// --- DOM Refs ---
 const canvas = document.getElementById("threeCanvas");
 const video = document.getElementById("webcamPip");
 const controlsBar = document.getElementById("controls");
@@ -29,8 +28,7 @@ const saveScoreRow = document.getElementById("saveScoreRow");
 const menuLeaderboard = document.getElementById("menuLeaderboard");
 const overLeaderboard = document.getElementById("overLeaderboard");
 
-// --- Game State & Leaderboard ---
-let gameState = "MENU"; // "MENU" | "PLAYING" | "GAMEOVER"
+let gameState = "MENU";
 let score = 0;
 let bestScore = Number(localStorage.getItem("subconKeepyBest") || 0);
 bestDisplay.textContent = `BEST: ${bestScore}`;
@@ -68,7 +66,6 @@ function renderLeaderboards() {
 }
 renderLeaderboards();
 
-// --- Web Audio Synth ---
 let audioCtx = null;
 const PENTATONIC = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 
@@ -130,7 +127,6 @@ function playDropSound() {
   osc.stop(now + 0.29);
 }
 
-// --- Three.js Scene ---
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
@@ -157,7 +153,6 @@ const sunLight = new THREE.DirectionalLight(0xfff4d6, 1.4);
 sunLight.position.set(6, 10, 8);
 scene.add(sunLight);
 
-// Gradient Sky Backdrop
 const skyGeo = new THREE.PlaneGeometry(80, 40);
 const skyMat = new THREE.ShaderMaterial({
   depthWrite: false,
@@ -190,7 +185,6 @@ const skyMesh = new THREE.Mesh(skyGeo, skyMat);
 skyMesh.position.z = -10;
 scene.add(skyMesh);
 
-// Drifting 3D Clouds
 const clouds = [];
 const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf6efe2, roughness: 0.95, flatShading: true });
 for (let i = 0; i < 6; i++) {
@@ -207,7 +201,6 @@ for (let i = 0; i < 6; i++) {
   clouds.push(g);
 }
 
-// --- Low-Poly Flapping Birds ---
 const birds = [];
 const birdColors = [0xf6efe2, 0xE9B44C, 0xE86F51, 0xcbd5e0];
 const beakMat = new THREE.MeshStandardMaterial({ color: 0xed8936, flatShading: true });
@@ -220,24 +213,20 @@ function createLowPolyBird(i) {
     flatShading: true
   });
 
-  // Faceted low-poly body
   const body = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), bodyMat);
   body.scale.set(1.6, 0.75, 0.85);
   bird.add(body);
 
-  // Beak
   const beak = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 4), beakMat);
   beak.rotation.z = -Math.PI / 2;
   beak.position.set(0.42, 0.02, 0);
   bird.add(beak);
 
-  // Tail
   const tail = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 4), bodyMat);
   tail.rotation.z = Math.PI / 2;
   tail.position.set(-0.42, 0.04, 0);
   bird.add(tail);
 
-  // Left & Right pivoting wings
   const wingGeo = new THREE.BoxGeometry(0.26, 0.04, 0.55);
   const leftPivot = new THREE.Group();
   const leftWing = new THREE.Mesh(wingGeo, bodyMat);
@@ -255,18 +244,14 @@ function createLowPolyBird(i) {
 
   const dir = i % 2 === 0 ? 1 : -1;
   if (dir === -1) bird.rotation.y = Math.PI;
-  const scale = 0.7 + (i % 3) * 0.22;
-  bird.scale.setScalar(scale);
+  bird.scale.setScalar(0.7 + (i % 3) * 0.22);
 
   const baseY = 0.8 + Math.random() * 3.8;
   bird.position.set((Math.random() - 0.5) * 24, baseY, -2.5 - (i % 4) * 1.4);
   scene.add(bird);
 
   birds.push({
-    group: bird,
-    leftPivot,
-    rightPivot,
-    dir,
+    group: bird, leftPivot, rightPivot, dir,
     speed: 1.6 + Math.random() * 1.4,
     flapSpeed: 8 + Math.random() * 4,
     phase: Math.random() * Math.PI * 2,
@@ -275,18 +260,13 @@ function createLowPolyBird(i) {
 }
 for (let i = 0; i < 6; i++) createLowPolyBird(i);
 
-// --- Balloon Factory ---
 const balloons = [];
 function createBalloon(colorHex, startX = 0, startY = 2.5) {
   const group = new THREE.Group();
   const body = new THREE.Mesh(
     new THREE.SphereGeometry(0.72, 28, 24),
     new THREE.MeshPhysicalMaterial({
-      color: colorHex,
-      roughness: 0.18,
-      metalness: 0.05,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.1
+      color: colorHex, roughness: 0.18, metalness: 0.05, clearcoat: 1.0, clearcoatRoughness: 0.1
     })
   );
   body.scale.set(1, 1.12, 1);
@@ -307,7 +287,6 @@ function createBalloon(colorHex, startX = 0, startY = 2.5) {
   return b;
 }
 
-// --- Turnip Bonus ---
 const turnipGroup = new THREE.Group();
 const turnipBody = new THREE.Mesh(
   new THREE.SphereGeometry(0.48, 20, 16),
@@ -328,7 +307,6 @@ scene.add(turnipGroup);
 const turnip = { active: false, timer: 5.5, life: 0, baseY: 0 };
 let gustTimer = 0;
 
-// --- Particles & Hit Rings ---
 const particles = [];
 const ripples = [];
 const particleGeo = new THREE.SphereGeometry(0.09, 8, 8);
@@ -343,7 +321,6 @@ function spawnBurst(x, y, colorHex, count = 12) {
     scene.add(m);
     particles.push({ mesh: m, vx: Math.cos(angle) * spd, vy: Math.sin(angle) * spd, life: 1.0 });
   }
-
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.45, 0.58, 28),
     new THREE.MeshBasicMaterial({ color: 0xE9B44C, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
@@ -353,7 +330,6 @@ function spawnBurst(x, y, colorHex, count = 12) {
   ripples.push({ mesh: ring, life: 1.0 });
 }
 
-// --- 2-Hand Fingertip Visuals ---
 function createHand(colorHex) {
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(0.42, 0.06, 12, 28),
@@ -420,7 +396,6 @@ async function enableWebcam() {
       runningMode: "VIDEO",
       numHands: 2
     });
-
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 } });
     video.srcObject = stream;
     video.style.display = "block";
@@ -437,7 +412,6 @@ async function enableWebcam() {
   }
 }
 
-// --- State Transitions ---
 function clearBalloons() {
   while (balloons.length > 0) scene.remove(balloons.pop().mesh);
 }
@@ -494,7 +468,6 @@ function showMainMenu() {
   renderLeaderboards();
 }
 
-// --- Button Events ---
 playWebcamBtn.addEventListener("click", async () => {
   playWebcamBtn.disabled = true;
   playWebcamBtn.textContent = "Starting CV...";
@@ -515,7 +488,6 @@ saveScoreBtn.addEventListener("click", () => {
   saveScoreBtn.textContent = "Saved";
 });
 
-// --- Update Vision ---
 function updateVision(now, dt) {
   if (webcamActive && handLandmarker && video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
@@ -601,15 +573,12 @@ function addScore(points, hitX) {
   }
 }
 
-// --- Update World & Physics ---
 function updateWorld(dt, now) {
-  // Clouds always drift
   for (const c of clouds) {
     c.position.x += c.userData.speed * dt;
     if (c.position.x > HALF_W + 6) c.position.x = -HALF_W - 6;
   }
 
-  // Low-poly birds always fly & flap
   const t = now * 0.001;
   for (const b of birds) {
     b.group.position.x += b.dir * b.speed * dt;
@@ -623,7 +592,6 @@ function updateWorld(dt, now) {
     if (b.dir === -1 && b.group.position.x < -bound) b.group.position.x = bound;
   }
 
-  // Particles & Ripples
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.vy -= 8.0 * dt;
