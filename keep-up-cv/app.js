@@ -363,14 +363,31 @@ let webcamActive = false;
 let handLandmarker = null;
 let lastVideoTime = -1;
 
-canvas.addEventListener("pointermove", (e) => {
+// Window-level pointer tracking (no dead zones over HUD bar, snaps cleanly on first entry)
+function updatePointer(e) {
   if (webcamActive) return;
-  const rect = canvas.getBoundingClientRect();
+  const nx = Math.max(0, Math.min(1, e.clientX / Math.max(1, window.innerWidth)));
+  const ny = Math.max(0, Math.min(1, e.clientY / Math.max(1, window.innerHeight)));
   const h = hands[0];
-  h.rawX = (e.clientX - rect.left) / rect.width;
-  h.rawY = (e.clientY - rect.top) / rect.height;
+  if (!h.isTracked) {
+    h.x = nx;
+    h.y = ny;
+    h.vx = 0;
+    h.vy = 0;
+  }
+  h.rawX = nx;
+  h.rawY = ny;
   h.isTracked = true;
   h.lastSeen = performance.now();
+}
+
+window.addEventListener("pointermove", updatePointer);
+window.addEventListener("pointerdown", (e) => {
+  ensureAudio();
+  updatePointer(e);
+});
+window.addEventListener("pointerleave", () => {
+  if (!webcamActive) hands[0].isTracked = false;
 });
 
 window.addEventListener("keydown", (e) => {
@@ -426,6 +443,12 @@ function startGame() {
   turnip.timer = 5.5;
   turnipGroup.visible = false;
 
+  for (const h of hands) {
+    h.hitCooldown = 0;
+    h.vx = 0;
+    h.vy = 0;
+  }
+
   scoreDisplay.textContent = "SCORE: 0";
   twistBanner.textContent = "MODE: ACTIVE";
   twistBanner.style.color = "#4A7C7E";
@@ -476,8 +499,14 @@ playWebcamBtn.addEventListener("click", async () => {
   playWebcamBtn.textContent = "Play (Webcam CV)";
   startGame();
 });
-playMouseBtn.addEventListener("click", () => startGame());
-playAgainBtn.addEventListener("click", () => startGame());
+playMouseBtn.addEventListener("click", (e) => {
+  updatePointer(e);
+  startGame();
+});
+playAgainBtn.addEventListener("click", (e) => {
+  updatePointer(e);
+  startGame();
+});
 backToMenuBtn.addEventListener("click", () => showMainMenu());
 menuBtn.addEventListener("click", () => showMainMenu());
 startBtn.addEventListener("click", () => enableWebcam());
@@ -487,6 +516,10 @@ saveScoreBtn.addEventListener("click", () => {
   saveScoreBtn.disabled = true;
   saveScoreBtn.textContent = "Saved";
 });
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
 
 function updateVision(now, dt) {
   if (webcamActive && handLandmarker && video.currentTime !== lastVideoTime) {
@@ -536,8 +569,12 @@ function updateVision(now, dt) {
       h.y = h.rawY;
     }
 
-    h.vx = (h.x - prevX) / Math.max(dt, 0.001);
-    h.vy = (h.y - prevY) / Math.max(dt, 0.001);
+    // Smooth and clamp velocity so fast mouse flicks never launch the balloon out of bounds
+    const instVx = clamp((h.x - prevX) / Math.max(dt, 0.008), -2.5, 2.5);
+    const instVy = clamp((h.y - prevY) / Math.max(dt, 0.008), -2.5, 2.5);
+    h.vx = h.vx * 0.45 + instVx * 0.55;
+    h.vy = h.vy * 0.45 + instVy * 0.55;
+
     h.wx = (h.x - 0.5) * 2 * HALF_W;
     h.wy = (0.5 - h.y) * 2 * HALF_H;
 
@@ -709,7 +746,7 @@ function updateWorld(dt, now) {
       if (dist < b.radius + 1.2 && b.vy < 1.8) {
         const swatBoost = Math.max(0, -h.vy) * 3.8;
         b.vy = Math.min(10.5, 6.2 + swatBoost);
-        b.vx = (b.mesh.position.x - h.wx) * 2.8 + h.vx * 3.5;
+        b.vx = clamp((b.mesh.position.x - h.wx) * 2.8 + h.vx * 3.2, -9.5, 9.5);
         b.scaleX = 1.38;
         b.scaleY = 0.68;
         h.hitCooldown = 0.16;
